@@ -15,9 +15,18 @@ import streamlit as st
 # ================================================================ 1. page setup
 st.set_page_config(page_title="Self Healing Vault", page_icon="🛡️", layout="centered")
 
-# Bright Google Pay-ish accent palette
+# Flat Google Pay-ish palette — one solid colour per action icon
 BLUE, GREEN, YELLOW, RED = "#1A73E8", "#1AA260", "#F9AB00", "#EA4335"
 PURPLE, GRAY = "#7B61FF", "#5F6368"
+TEAL = "#00897B"                       # flat colour for the Vault icon
+
+# Material icon names for the four action buttons (Streamlit >= 1.36)
+ICONS = {
+    "balance": ":material/account_balance_wallet:",
+    "transfer": ":material/account_balance:",
+    "history": ":material/history:",
+    "vault": ":material/savings:",
+}
 PASSCODE = "0000"           # the demo passcode
 VAULT_TARGET = 500.0        # progress bar goal for the vault
 RD_RATE = 6.5               # fixed demo interest rate for a recurring deposit
@@ -47,6 +56,10 @@ LINE = "rgba(255,255,255,.10)" if DARK else "rgba(60,64,67,.12)"
 SHADOW = "0 2px 10px rgba(0,0,0,.45)" if DARK else "0 2px 10px rgba(60,64,67,.10)"
 PAGE = "#14161A" if DARK else "#FFFFFF"
 VGREEN = "#34D399" if DARK else "#0B7A3E"       # vault green (readable both ways)
+# amber is too pale for small text: darker on light, brighter on dark
+YELLOW_TXT = "#FFC24D" if DARK else "#B06000"
+# a deeper shade of each icon colour, so the active ring reads as a border
+RING = {"bal": "#0B6B3A", "send": "#0B4FBF", "hist": "#9A6A00", "vault": "#00594F"}
 
 st.markdown(f"""
 <style>
@@ -157,30 +170,48 @@ st.markdown(f"""
   .stFormSubmitButton > button[kind="primary"]:hover {{
       background: #1765CC; border-color: #1765CC;}}
   .stFormSubmitButton > button {{border-radius: 999px;}}
-  /* ---- round icon buttons: big coloured emoji button, no chrome ---- */
+  /* ---- the four action icons: flat circle, one solid colour, no shadow ----
+     Keys end in _on/_off so CSS knows which one is open. */
   [class*="st-key-ra_"] button {{
-      width: 54px !important; height: 54px !important;
-      min-height: 54px !important; padding: 0 !important;
-      border-radius: 50% !important; border: none !important;
-      font-size: 1.35rem !important; line-height: 1 !important;
-      box-shadow: {SHADOW} !important; margin: 0 auto;}}
-  [class*="st-key-ra_"] button kbd, [class*="st-key-ra_"] button p {{
-      font-size: 1.35rem !important; margin: 0 !important;}}
+      width: 52px !important; height: 52px !important;
+      min-height: 52px !important; padding: 0 !important;
+      border-radius: 50% !important;
+      border: 2px solid transparent !important;
+      box-shadow: none !important;
+      margin: 0 auto;
+      display: flex; align-items: center; justify-content: center;}}
+  /* the icon itself: white, one weight, same size everywhere */
+  [class*="st-key-ra_"] [data-testid="stIconMaterial"] {{
+      color: #FFFFFF !important;
+      font-size: 24px !important;
+      font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24 !important;}}
   [class*="st-key-ra_"] [data-testid="stButton"] {{display: flex; justify-content: center;}}
-  /* the keys end in _on/_off, so match on the prefix */
+  /* flat colours, one per action */
   [class*="st-key-ra_bal"] button {{background: {GREEN} !important;}}
   [class*="st-key-ra_send"] button {{background: {BLUE} !important;}}
   [class*="st-key-ra_hist"] button {{background: {YELLOW} !important;}}
-  [class*="st-key-ra_vault"] button {{background: {PURPLE} !important;}}
-  [class*="st-key-ra_"] button:hover {{filter: brightness(1.08);}}
+  [class*="st-key-ra_vault"] button {{background: {TEAL} !important;}}
+  /* hover: a slightly deeper shade, never a glow */
+  [class*="st-key-ra_"] button:hover {{filter: brightness(.93);}}
   .v-act-lbl {{text-align: center; font-size: .66rem; font-weight: 700;
                color: {INK}; line-height: 1.18; margin-top: 2px;}}
 
-  /* ---- the open icon gets a coloured ring + a bold caption ---- */
+  /* ---- the open icon: a thicker border in its own colour ---- */
+  [class*="st-key-ra_bal"][class*="_on"] button {{border-color: {RING['bal']} !important;}}
+  [class*="st-key-ra_send"][class*="_on"] button {{border-color: {RING['send']} !important;}}
+  [class*="st-key-ra_hist"][class*="_on"] button {{border-color: {RING['hist']} !important;}}
+  [class*="st-key-ra_vault"][class*="_on"] button {{border-color: {RING['vault']} !important;}}
   [class*="st-key-ra_"][class*="_on"] button {{
-      box-shadow: 0 0 0 3px {CARD}, 0 0 0 6px {BLUE} !important;
-      transform: scale(1.05);}}
-  .v-act-on {{color: {BLUE} !important; font-weight: 800 !important;}}
+      border-width: 4px !important;
+      box-shadow: 0 0 0 3px {CARD} !important;   /* keeps the border readable */
+      transform: none !important;}}
+  /* the open icon's label turns its own colour, so the pair reads as one unit */
+  .v-act-lbl {{font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+               Arial, sans-serif;}}
+  .v-act-on.lbl-bal {{color: {GREEN} !important;}}
+  .v-act-on.lbl-send {{color: {BLUE} !important;}}
+  .v-act-on.lbl-hist {{color: {YELLOW_TXT} !important;}}
+  .v-act-on.lbl-vault {{color: {TEAL} !important;}}
 
   /* ---- friendly hint when nothing is open ---- */
   .v-hint {{background: {CARD2}; border: 1px dashed {LINE}; border-radius: 18px;
@@ -215,25 +246,26 @@ st.markdown(f"""
   [data-testid="stHorizontalBlock"]:has([class*="st-key-ra_"])
       > [data-testid="stColumn"] {{
       flex: 1 1 0 !important; width: auto !important; min-width: 0 !important;}}
-  [class*="st-key-ra_"] {{display: block !important; height: 54px !important;
-                        min-height: 54px !important;}}
+  [class*="st-key-ra_"] {{display: block !important; height: 52px !important;
+                        min-height: 52px !important;}}
   [class*="st-key-ra_"] [data-testid="stButton"] {{
-      height: 54px !important; min-height: 54px !important;
+      height: 52px !important; min-height: 52px !important;
       display: flex !important; justify-content: center !important;}}
   [class*="st-key-ra_"] [data-testid="stElementContainer"] {{
-      height: 54px !important; min-height: 54px !important;}}
+      height: 52px !important; min-height: 52px !important;}}
   [class*="st-key-ra_"] button {{
-      width: 54px !important; height: 54px !important;
-      min-height: 54px !important; font-size: 1.35rem !important;}}
+      width: 52px !important; height: 52px !important;
+      min-height: 52px !important;}}
   @media (max-width: 480px) {{
     [class*="st-key-ra_"], [class*="st-key-ra_"] [data-testid="stButton"],
     [class*="st-key-ra_"] [data-testid="stElementContainer"] {{
         height: 44px !important; min-height: 44px !important;}}
     [class*="st-key-ra_"] button {{
         width: 44px !important; height: 44px !important;
-        min-height: 44px !important; font-size: 1.1rem !important;}}
-    [class*="st-key-ra_"] button p {{font-size: 1.1rem !important;}}
-    .v-act-lbl {{font-size: .56rem;}}
+        min-height: 44px !important;}}
+    [class*="st-key-ra_"] [data-testid="stIconMaterial"] {{
+        font-size: 21px !important;}}
+    .v-act-lbl {{font-size: .58rem; letter-spacing: .01em;}}
   }}
   @media (max-width: 480px) {{
     .block-container {{padding-left: .9rem; padding-right: .9rem;}}
@@ -294,10 +326,13 @@ def avatar_letter(name):
     return (re.sub(r"[^A-Za-z]", "", name) or "?")[0].upper()
 
 
-def spare_change(amount, step=10):
+def spare_change(amount, step):
     """Extra rupees needed to round UP to the next multiple of `step`.
 
-    73 -> 2 (step 5)   73 -> 7 (step 10)   90 -> 0 (step 10)
+    Called ONCE, when the transfer is sent. The result is stored on the row,
+    so the history only ever displays the saved value.
+
+    73 -> 2 (step 5)   73 -> 7 (step 10)   90 -> 0
     """
     return round((step - amount % step) % step, 2)
 
@@ -313,11 +348,13 @@ def txn_row(r):
     elif r.Dir == "in":
         split = f'<div class="v-split">Received {rupees(r.Amount)}</div>'
     elif float(r.Spare) > 0:
-        # Sent ₹73 • Spare ₹2 (green) • Total debited ₹75
+        # Sent ₹73 • Spare ₹2 (round-up ₹5) • Total debited ₹75
+        # Everything here is READ FROM THE ROW — nothing is recalculated.
         split = (f'<div class="v-split">Sent {rupees(r.Amount)}'
                  f' <span style="color:{VGREEN};font-weight:800">• Spare '
                  f'{rupees(r.Spare)}</span>'
-                 f' • Total debited {rupees(r.Amount + r.Spare)}</div>')
+                 f' <span class="v-step">(round-up {rupees(r.Step)})</span>'
+                 f' • Total debited {rupees(r.TotalDebited)}</div>')
     else:
         split = f'<div class="v-split">Sent {rupees(r.Amount)} • No round-up</div>'
 
@@ -371,7 +408,7 @@ ss = st.session_state
 
 # ---- what the sidebar looks like before anyone unlocks anything
 ss.setdefault("balance", 48250.0)     # bank account balance (hidden until unlocked)
-ss.setdefault("vault", 120.0)         # round-off vault balance
+# ss.vault is set below, from the sample round-ups (see base_history).
 ss.setdefault("roundup_step", 5)      # round up to the nearest ₹5 (default) or ₹10
 ss.setdefault("step_pick", 5)         # the radio's own key — seeded once, never reset
 ss.setdefault("history", [])          # transfers + round-offs + vault actions
@@ -390,47 +427,55 @@ ss.setdefault("u_profile", False)     # Personal Details page
 
 TODAY = dt.date.today()
 
-# Sample bank transactions: (name, days ago, amount, direction, spare)
+# Sample bank transactions: (name, days ago, amount, direction, step)
+# The step is stored per row, so some samples use ₹5 and some use ₹10.
+# Received money has no round-up, so its step is just recorded as 5.
 BASE_TXN = [
-    ("Aarav Mehta", 0, 2500, "in", 0),
-    ("Priya Sharma", 2, 1200, "out", 0),
-    ("Zomato", 4, 482, "out", 8),
-    ("Neha Kulkarni", 6, 3500, "in", 0),
-    ("Rahul Verma", 9, 793, "out", 7),
-    ("Salary · Nimbus Tech", 12, 15000, "in", 0),
-    ("Metro Recharge", 15, 205, "out", 5),
-    ("Ananya Iyer", 18, 2500, "in", 0),
-    ("Blinkit", 21, 636, "out", 4),
-    ("Karan Shah", 24, 1200, "out", 0),
-    ("Electricity Board", 27, 1874, "out", 6),
-    ("Café Coffee Day", 29, 448, "out", 2),
+    ("Aarav Mehta", 0, 2500, "in", 5),
+    ("Priya Sharma", 2, 1200, "out", 5),
+    ("Zomato", 4, 73, "out", 5),           # ₹73 @ ₹5  -> spare ₹2
+    ("Neha Kulkarni", 6, 3500, "in", 5),
+    ("Rahul Verma", 9, 87, "out", 5),      # ₹87 @ ₹5  -> spare ₹3
+    ("Salary · Nimbus Tech", 12, 15000, "in", 5),
+    ("Metro Recharge", 15, 73, "out", 10),   # ₹73 @ ₹10 -> spare ₹7
+    ("Ananya Iyer", 18, 2500, "in", 5),
+    ("Blinkit", 21, 88, "out", 10),        # ₹88 @ ₹10 -> spare ₹2
+    ("Karan Shah", 24, 1200, "out", 5),
+    ("Electricity Board", 27, 205, "out", 5),   # ₹205 @ ₹5 -> spare ₹0
+    ("Café Coffee Day", 29, 63, "out", 10),     # ₹63 @ ₹10 -> spare ₹7
 ]
-
-# Every sample round-up is also a vault deposit, so the history adds up.
-SAMPLE_VAULT = [(name, days, spare) for name, days, _amt, dirn, spare in BASE_TXN
-                if spare > 0]
 
 
 def base_history():
-    """Turn the sample lists above into dated history rows.
+    """Build the dated sample rows.
 
-    Three kinds of row: received money, sent money, and vault deposits.
+    spare_change() runs exactly once per row, right here, and the answer is
+    saved on the row. Nothing downstream ever recalculates it.
     """
     rows = []
-    for name, days, amt, dirn, spare in BASE_TXN:
-        rows.append({"Date": TODAY - dt.timedelta(days=days), "Name": name,
-                     "Kind": "txn", "Dir": dirn, "Amount": float(amt),
-                     "Spare": float(spare), "Note": "",
-                     "DateStr": (TODAY - dt.timedelta(days=days)).strftime("%d %b %Y")})
-    for name, days, spare in SAMPLE_VAULT:
-        rows.append({"Date": TODAY - dt.timedelta(days=days), "Name": "Vault deposit 🛡️",
-                     "Kind": "vault", "Dir": "in", "Amount": float(spare),
-                     "Spare": 0.0, "Note": f"Round-off from {name}",
-                     "DateStr": (TODAY - dt.timedelta(days=days)).strftime("%d %b %Y")})
+    for name, days, amt, dirn, step in BASE_TXN:
+        spare = spare_change(amt, step) if dirn == "out" else 0.0
+        when = TODAY - dt.timedelta(days=days)
+        rows.append({"Date": when, "Name": name, "Kind": "txn", "Dir": dirn,
+                     "Amount": float(amt), "Step": int(step),
+                     "Spare": float(spare),
+                     "TotalDebited": float(amt) + float(spare),
+                     "Note": "", "DateStr": when.strftime("%d %b %Y")})
+        # every round-up is also a vault deposit, so the totals agree
+        if spare > 0:
+            rows.append({"Date": when, "Name": "Vault deposit 🛡️", "Kind": "vault",
+                         "Dir": "in", "Amount": float(spare), "Step": int(step),
+                         "Spare": 0.0, "TotalDebited": float(spare),
+                         "Note": f"Round-off from {name} · {rupees(step)} step",
+                         "DateStr": when.strftime("%d %b %Y")})
     return rows
 
 
 ss.setdefault("base_history", base_history())
+
+# the vault starts at the sum of the saved round-ups, so everything agrees
+ss.setdefault("vault", round(sum(r["Amount"] for r in ss.base_history
+                                 if r["Kind"] == "vault"), 2))
 
 PROFILE = {
     "Full name": "Aanya R. Kulkarni",
@@ -470,6 +515,11 @@ with st.sidebar:
 head()
 
 # ================================================================ 6. transaction history (no passcode)
+def all_vault_rows():
+    """Every saved vault deposit — samples plus this session's round-ups."""
+    return [r for r in ss.base_history + ss.history if r["Kind"] == "vault"]
+
+
 def all_history():
     """Sample rows + everything the user did this session, newest first."""
     rows = ss.base_history + ss.history
@@ -497,7 +547,7 @@ def show_history():
         st.info("🗓️ No transactions on these dates.")
         return
 
-    # ---- summary for the selected range ----
+    # ---- summary for the selected range: all from SAVED values ----
     sent = sum(r["Amount"] for r in rows if r["Kind"] == "txn" and r["Dir"] == "out")
     spare = sum(r["Spare"] for r in rows if r["Kind"] == "txn")
     st.markdown(f"""<div class="v-est">
@@ -630,13 +680,21 @@ def panel_transfer():
             elif errors:
                 st.error("❌ Please check: " + ", ".join(errors) + ".")
             else:
-                ss.balance -= total                     # debit amount + spare
-                add_row(rec_name.strip(), amount, direction="out", spare=spare)
-                if spare > 0:
-                    ss.vault += spare                   # spare change joins the vault
-                    add_row("Vault deposit 🛡️", spare, direction="in",
-                            note=f"Round-off from {rec_name.strip()}", kind="vault")
-                    ss.flash = f"{rupees(amount)} sent. {rupees(spare)} saved in your vault 🛡️"
+                # ---- the ONE place a transfer's spare change is worked out.
+                # `step` is whatever the radio showed when Send was pressed.
+                saved_spare = spare_change(amount, step)
+                saved_total = amount + saved_spare
+                ss.balance -= saved_total               # debit amount + spare
+                add_row(rec_name.strip(), amount, direction="out", step=step,
+                        spare=saved_spare, total=saved_total)
+                if saved_spare > 0:
+                    ss.vault += saved_spare             # spare change joins the vault
+                    add_row("Vault deposit 🛡️", saved_spare, direction="in", step=step,
+                            total=saved_spare, kind="vault",
+                            note=f"Round-off from {rec_name.strip()} · "
+                                 f"{rupees(step)} step")
+                    ss.flash = (f"{rupees(amount)} sent. "
+                                f"{rupees(saved_spare)} saved in your vault 🛡️")
                 else:
                     ss.flash = f"{rupees(amount)} sent to {rec_name.strip()}"
                 ss.party = True
@@ -668,11 +726,19 @@ def rd_interest(instalment, months, rate=RD_RATE):
     return round(instalment * months * (months + 1) / 2 * (rate / 12 / 100), 2)
 
 
-def add_row(name, amount, direction="out", spare=0.0, note="", kind="txn"):
-    """Append one dated row to the session history."""
+def add_row(name, amount, direction="out", step=5, spare=0.0, total=None,
+            note="", kind="txn"):
+    """Append one dated row to the session history.
+
+    Every number the history will ever display is saved right here, once.
+    `total` defaults to the amount when nothing was rounded up.
+    """
+    amount, spare = float(amount), float(spare)
     ss.history.append({"Date": TODAY, "Name": name, "Kind": kind, "Dir": direction,
-                       "Amount": float(amount), "Spare": float(spare), "Note": note,
-                       "DateStr": TODAY.strftime("%d %b %Y")})
+                       "Amount": amount, "Step": int(step), "Spare": spare,
+                       "TotalDebited": float(total) if total is not None
+                       else amount + spare,
+                       "Note": note, "DateStr": TODAY.strftime("%d %b %Y")})
 
 
 def show_vault():
@@ -702,7 +768,8 @@ def show_vault():
                 st.error(f"❌ That is more than your vault ({rupees(ss.vault)}).")
             else:
                 ss.vault -= amount
-                add_row(f"SIP · {fund}", amount, note=f"{freq} · demo investment")
+                add_row(f"SIP · {fund}", amount, step=ss.roundup_step,
+                        note=f"{freq} · demo investment")
                 ss.sips.append({"Fund": fund, "Amount": float(amount), "Freq": freq,
                                 "Date": TODAY})
                 ss.flash = f"{rupees(amount)} invested in {fund} (demo)"
@@ -747,7 +814,7 @@ def show_vault():
                 st.error(f"❌ That is more than your vault ({rupees(ss.vault)}).")
             else:
                 ss.vault -= instalment
-                add_row(f"RD · first instalment", instalment,
+                add_row(f"RD · first instalment", instalment, step=ss.roundup_step,
                         note=f"{months}-month RD, instalment 1 of {months}")
                 ss.rd.append({"Instalment": float(instalment), "Months": months,
                               "Paid": 1, "Start": TODAY,
@@ -780,6 +847,7 @@ def show_vault():
                                  key=f"rd_move_{i}", **stretch()):
                         ss.balance += rd["Maturity"]
                         add_row("RD maturity", rd["Maturity"], direction="in",
+                                step=ss.roundup_step,
                                 note="Recurring deposit completed")
                         ss.rd.pop(i)
                         ss.flash = f"{rupees(rd['Maturity'])} moved to your bank account"
@@ -794,6 +862,7 @@ def show_vault():
                             ss.vault -= rd["Instalment"]
                             rd["Paid"] += 1
                             add_row("RD · instalment", rd["Instalment"],
+                                    step=ss.roundup_step,
                                     note=f"Instalment {rd['Paid']} of {rd['Months']}")
                             ss.flash = f"Instalment {rd['Paid']} of {rd['Months']} paid"
                             st.rerun()
@@ -872,8 +941,7 @@ def vault_panel():
               <div>
                 <div class="v-label">Round-off vault</div>
                 <div class="v-vault-amt">{rupees(ss.vault)}</div>
-                <div class="v-sub">{len([r for r in ss.history if r['Kind'] == 'vault'])}
-                  round-ups saved</div>
+                <div class="v-sub">{len(all_vault_rows())} round-ups saved</div>
               </div>
               <div style="font-size:1.8rem">🛡️</div>
             </div>
@@ -892,15 +960,15 @@ if page == "🏠 Home":
     # ---- which icon is open (used to draw the highlight ring)
     ACTIVE = ss.active_panel
 
-    def action(col, emoji, label, key, value):
-        """One round icon button + caption. Highlights when its panel is open."""
+    def action(col, label, key, value):
+        """One flat circular Material-icon button + a plain label underneath."""
         on = ACTIVE == value
         with col:
-            # the key carries "on" or "off" so CSS can draw the highlight ring
+            # the key carries "on" or "off" so CSS can draw the active border
             with st.container(key=f"ra_{key}_{'on' if on else 'off'}"):
-                st.button(emoji, key=f"go_{key}", help=label,
+                st.button("", key=f"go_{key}", help=label, icon=ICONS[value],
                           on_click=lambda v=value: set_panel(v))
-            cls = "v-act-lbl v-act-on" if on else "v-act-lbl"
+            cls = f"v-act-lbl lbl-{key}" + (" v-act-on" if on else "")
             st.markdown(f'<div class="{cls}">{label}</div>',
                         unsafe_allow_html=True)
 
@@ -909,10 +977,10 @@ if page == "🏠 Home":
         ss.active_panel = None if ss.active_panel == value else value
 
     a1, a2, a3, a4 = st.columns(4)
-    action(a1, "💳", "Check balance", "bal", "balance")
-    action(a2, "📤", "Send to bank", "send", "transfer")
-    action(a3, "🧾", "History", "hist", "history")
-    action(a4, "🛡️", "Vault", "vault", "vault")
+    action(a1, "Check balance", "bal", "balance")
+    action(a2, "Send to bank", "send", "transfer")
+    action(a3, "History", "hist", "history")
+    action(a4, "Vault", "vault", "vault")
 
     # ---- ONLY the active panel renders, right here under the icons
     if ACTIVE is None:
