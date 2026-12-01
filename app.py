@@ -167,13 +167,30 @@ st.markdown(f"""
   [class*="st-key-ra_"] button kbd, [class*="st-key-ra_"] button p {{
       font-size: 1.35rem !important; margin: 0 !important;}}
   [class*="st-key-ra_"] [data-testid="stButton"] {{display: flex; justify-content: center;}}
-  .st-key-ra_bal button {{background: {GREEN} !important;}}
-  .st-key-ra_send button {{background: {BLUE} !important;}}
-  .st-key-ra_hist button {{background: {YELLOW} !important;}}
-  .st-key-ra_vault button {{background: {PURPLE} !important;}}
+  /* the keys end in _on/_off, so match on the prefix */
+  [class*="st-key-ra_bal"] button {{background: {GREEN} !important;}}
+  [class*="st-key-ra_send"] button {{background: {BLUE} !important;}}
+  [class*="st-key-ra_hist"] button {{background: {YELLOW} !important;}}
+  [class*="st-key-ra_vault"] button {{background: {PURPLE} !important;}}
   [class*="st-key-ra_"] button:hover {{filter: brightness(1.08);}}
   .v-act-lbl {{text-align: center; font-size: .66rem; font-weight: 700;
                color: {INK}; line-height: 1.18; margin-top: 2px;}}
+
+  /* ---- the open icon gets a coloured ring + a bold caption ---- */
+  [class*="st-key-ra_"][class*="_on"] button {{
+      box-shadow: 0 0 0 3px {CARD}, 0 0 0 6px {BLUE} !important;
+      transform: scale(1.05);}}
+  .v-act-on {{color: {BLUE} !important; font-weight: 800 !important;}}
+
+  /* ---- friendly hint when nothing is open ---- */
+  .v-hint {{background: {CARD2}; border: 1px dashed {LINE}; border-radius: 18px;
+           padding: 14px 16px; text-align: center; color: {SOFT};
+           font-size: .86rem; margin: 4px 0 14px;}}
+
+  /* ---- a panel reads as its own card ---- */
+  [class*="st-key-panel_"] {{
+      background: {CARD2}; border: 1px solid {LINE}; border-radius: 22px;
+      padding: 12px 16px 8px; margin: 6px 0 16px; box-shadow: {SHADOW};}}
 
   /* captions sit quietly in grey instead of Streamlit's link blue */
   [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {{
@@ -355,14 +372,15 @@ ss = st.session_state
 # ---- what the sidebar looks like before anyone unlocks anything
 ss.setdefault("balance", 48250.0)     # bank account balance (hidden until unlocked)
 ss.setdefault("vault", 120.0)         # round-off vault balance
-ss.setdefault("roundup_step", 10)     # round up to the nearest ₹5 or ₹10
+ss.setdefault("roundup_step", 5)      # round up to the nearest ₹5 (default) or ₹10
+ss.setdefault("step_pick", 5)         # the radio's own key — seeded once, never reset
 ss.setdefault("history", [])          # transfers + round-offs + vault actions
 ss.setdefault("sips", [])             # demo SIPs
 ss.setdefault("rd", [])               # demo recurring deposits
 ss.setdefault("thanks", False)        # contact form submitted
 ss.setdefault("show_account", False)  # reveal the account number?
-ss.setdefault("vault_open", False)     # are the vault action tabs expanded?
-ss.setdefault("show_history", False)  # did the History button get tapped?
+# which panel sits under the icon row: None | "balance" | "transfer" | "history" | "vault"
+ss.setdefault("active_panel", None)
 
 # ---- one key per locked section, so each can be opened on its own
 ss.setdefault("u_balance", False)     # Check balance
@@ -444,7 +462,7 @@ with st.sidebar:
         for k in ("u_balance", "u_transfer", "u_vault", "u_profile"):
             ss[k] = False
         ss.show_account = False
-        ss.vault_open = False
+        ss.active_panel = None
         ss.flash = "Vault locked again 🔒"
         st.rerun()
     st.caption("Demo only · no real payments")
@@ -459,7 +477,7 @@ def all_history():
 
 
 def show_history():
-    st.markdown('<div class="v-h">🧾 Transaction history</div>', unsafe_allow_html=True)
+    """Calendar filter + summary + day-grouped rows. The panel draws the title."""
     st.caption("No passcode needed — history is always open. Pick a date range below.")
 
     started = TODAY - dt.timedelta(days=29)      # sample data covers the last 30 days
@@ -503,6 +521,142 @@ def show_history():
             box += f'<div class="v-day">{label}</div>'
         box += txn_row(pd.Series(r))
     st.markdown(box + "</div>", unsafe_allow_html=True)
+
+
+# ================================================================ 6b. the four panels
+# Only one panel shows at a time, chosen by ss.active_panel. Each one is drawn
+# directly under the icon row, so the user never has to scroll to find it.
+def panel_head(title):
+    """Panel title on the left, ✖ Close on the right."""
+    h1, h2 = st.columns([3, 1])
+    with h1:
+        st.markdown(f'<div class="v-h" style="margin:6px 0 0">{title}</div>',
+                    unsafe_allow_html=True)
+    with h2:
+        if st.button("✖ Close", key="close_panel", **stretch()):
+            ss.active_panel = None        # closes whichever panel is open
+            st.rerun()
+
+
+def panel_balance():
+    """Balance card + trend line. Needs the passcode."""
+    with st.container(key="panel_balance"):
+        panel_head("💳 Check balance")
+        if not ask_passcode("balance", "💳", "Balance is locked",
+                            "Enter the passcode to see your available balance"):
+            return
+        st.markdown(f"""<div class="v-card">
+            <div class="v-label">Available balance</div>
+            <div class="v-hero">{rupees(ss.balance)}</div>
+            <div class="v-sub">Aanya R. Kulkarni · A/c •••• 3321</div>
+        </div>""", unsafe_allow_html=True)
+
+        # small balance trend line (account balance only, no spending charts)
+        bal = [52000, 49500, 51200, 50400, ss.balance]
+        spark = go.Figure(go.Scatter(y=bal, mode="lines", line=dict(color=BLUE, width=3),
+                                     fill="tozeroy", fillcolor="rgba(26,115,232,.14)"))
+        spark.update_layout(height=110, margin=dict(l=0, r=0, t=0, b=0), showlegend=False,
+                            paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                            xaxis=dict(visible=False), yaxis=dict(visible=False))
+        st.plotly_chart(spark, config={"displayModeBar": False}, **stretch())
+
+
+def panel_transfer():
+    """The bank transfer form. Needs the passcode."""
+    with st.container(key="panel_transfer"):
+        panel_head("📤 Send to bank")
+        if not ask_passcode("transfer", "📤", "Transfers are locked",
+                            "Enter the passcode to send money"):
+            return
+
+        # reset the fields before the widgets exist (Streamlit can't change a
+        # widget key after the widget has been drawn)
+        if ss.pop("clear_form", False):
+            for k in ("t_name", "t_acc", "t_ifsc", "t_amount"):
+                ss.pop(k, None)
+
+        n1, n2 = st.columns(2)
+        rec_name = n1.text_input("Recipient name", placeholder="e.g. Rohan Das",
+                                 key="t_name")
+        bank = n2.text_input("Bank name", placeholder="e.g. HDFC Bank", key="t_bank")
+        a1, a2 = st.columns([1.4, 1])
+        acc_no = a1.text_input("Account number", placeholder="9–18 digits",
+                               max_chars=18, key="t_acc")
+        ifsc = a2.text_input("IFSC code", placeholder="HDFC0001234", max_chars=11,
+                             key="t_ifsc")
+
+        # ---- round-up selector, right above the amount (default ₹5).
+        # `roundup_step` is the long-term memory: when the panel closes,
+        # Streamlit deletes the radio's own key, so an on_change callback copies
+        # the new choice into roundup_step before the widget is rebuilt.
+        # keep the radio's own key in step with the remembered value
+        if ss.get("step_pick") != ss.roundup_step:
+            ss.step_pick = ss.roundup_step
+        st.radio("Round up to nearest: ₹5 | ₹10", [5, 10], horizontal=True,
+                 key="step_pick", format_func=lambda v: f"₹{v}",
+                 on_change=lambda: ss.update(roundup_step=ss.step_pick))
+        step = ss.roundup_step
+
+        amount = st.number_input("Amount (₹)", 1.0, 200000.0, step=1.0, key="t_amount")
+        send = st.button("Send money", type="primary", key="send_go", **stretch())
+
+        # ---- live breakdown, before pressing Send ----
+        spare = spare_change(amount, step)
+        total = amount + spare
+        if spare > 0:
+            split = (f'Sending {rupees(amount)} • <span style="color:{VGREEN};'
+                     f'font-weight:800">Spare {rupees(spare)} → Vault</span>'
+                     f' • Total debited {rupees(total)}')
+        else:
+            split = (f'Sending {rupees(amount)} • No round-up'
+                     f' • Total debited {rupees(total)}')
+        st.markdown(f'<div class="v-soft" style="text-align:center;font-size:.84rem;'
+                    f'color:{INK};margin-bottom:10px">{split}</div>',
+                    unsafe_allow_html=True)
+
+        if send:
+            errors = []
+            if not rec_name.strip():
+                errors.append("recipient name")
+            if not re.fullmatch(r"\d{9,18}", acc_no.replace(" ", "")):
+                errors.append("a valid account number (9–18 digits)")
+            if not re.fullmatch(r"[A-Za-z]{4}0[A-Za-z0-9]{6}", ifsc.strip()):
+                errors.append("a valid IFSC code (e.g. HDFC0001234)")
+
+            if total > ss.balance:                      # check the TOTAL, not just amount
+                st.error(f"❌ Not enough balance. Sending {rupees(amount)} plus a "
+                         f"{rupees(spare)} round-up needs {rupees(total)}, but you have "
+                         f"{rupees(ss.balance)}.")
+            elif errors:
+                st.error("❌ Please check: " + ", ".join(errors) + ".")
+            else:
+                ss.balance -= total                     # debit amount + spare
+                add_row(rec_name.strip(), amount, direction="out", spare=spare)
+                if spare > 0:
+                    ss.vault += spare                   # spare change joins the vault
+                    add_row("Vault deposit 🛡️", spare, direction="in",
+                            note=f"Round-off from {rec_name.strip()}", kind="vault")
+                    ss.flash = f"{rupees(amount)} sent. {rupees(spare)} saved in your vault 🛡️"
+                else:
+                    ss.flash = f"{rupees(amount)} sent to {rec_name.strip()}"
+                ss.party = True
+                ss.clear_form = True
+                st.rerun()
+        st.caption("Demo transfer only — no money actually moves.")
+
+
+def panel_history():
+    """The full history with the calendar filter. No passcode."""
+    with st.container(key="panel_history"):
+        panel_head("🧾 Transaction history")
+        show_history()
+
+
+def panel_vault():
+    """The vault: balance card + SIP / RD / transfer tabs. Needs the passcode."""
+    with st.container(key="panel_vault"):
+        panel_head("🛡️ Your vault")
+        vault_panel()
 
 
 # ================================================================ 7. the vault (SIP / RD / transfer)
@@ -684,23 +838,13 @@ def show_vault():
 
 
 # ================================================================ 7b. the vault panel.
-# Shown under the icon row only when session state `vault_open` is True.
+# Drawn by panel_vault() when ss.active_panel == "vault".
 # Streamlit has st.dialog, but it always draws in front of the whole page and
 # needs widgets inside it to be wrapped in a function that cannot also render
 # nested tabs and buttons reliably; an inline container matches "opens right
 # below the icon row" better and keeps the history visible underneath.
 def vault_panel():
-    with st.container(key="vault_panel"):
-        # ---- header row: title + the ✖ Close button
-        t1, t2 = st.columns([3, 1])
-        with t1:
-            st.markdown('<div class="v-h" style="margin:6px 0 0">🛡️ Your vault</div>',
-                        unsafe_allow_html=True)
-        with t2:
-            if st.button("✖ Close", key="vault_close", **stretch()):
-                ss.vault_open = False
-                st.rerun()
-
+    with st.container(key="vault_inner"):
         # ---- passcode first, if this session has not opened the vault yet
         if not ss.u_vault:
             gate("🛡️", "Your vault is locked",
@@ -745,139 +889,53 @@ def vault_panel():
 # ================================================================ 8. HOME
 if page == "🏠 Home":
 
-    # ---- action buttons: Check balance · Bank transfer · Transaction history · Vault
-    def action(col, emoji, label, key, on_click):
-        """One round icon button + its caption, Google Pay style."""
+    # ---- which icon is open (used to draw the highlight ring)
+    ACTIVE = ss.active_panel
+
+    def action(col, emoji, label, key, value):
+        """One round icon button + caption. Highlights when its panel is open."""
+        on = ACTIVE == value
         with col:
-            with st.container(key=f"ra_{key}"):
-                st.button(emoji, key=f"go_{key}", on_click=on_click,
-                          help=label)
-            st.markdown(f'<div class="v-act-lbl">{label}</div>',
+            # the key carries "on" or "off" so CSS can draw the highlight ring
+            with st.container(key=f"ra_{key}_{'on' if on else 'off'}"):
+                st.button(emoji, key=f"go_{key}", help=label,
+                          on_click=lambda v=value: set_panel(v))
+            cls = "v-act-lbl v-act-on" if on else "v-act-lbl"
+            st.markdown(f'<div class="{cls}">{label}</div>',
                         unsafe_allow_html=True)
 
-    # these run *before* the page redraws, so the new state is already set
-    def go_balance():
-        ss.u_balance = True
-        ss.flash = "Check balance unlocked 🔓"
-
-    def go_transfer():
-        ss.u_transfer = True
-
-    def go_history():
-        ss.show_history = True
-        ss.flash = "Showing the transaction history"
-
-    def go_vault():
-        # only opens the panel — the panel itself asks for the passcode
-        ss.vault_open = True
+    def set_panel(value):
+        """Open a panel, or close it if the same icon is tapped again."""
+        ss.active_panel = None if ss.active_panel == value else value
 
     a1, a2, a3, a4 = st.columns(4)
-    action(a1, "💳", "Check balance", "bal", go_balance)
-    action(a2, "📤", "Bank transfer", "send", go_transfer)
-    action(a3, "🧾", "History", "hist", go_history)
-    action(a4, "🛡️", "Vault", "vault", go_vault)
+    action(a1, "💳", "Check balance", "bal", "balance")
+    action(a2, "📤", "Send to bank", "send", "transfer")
+    action(a3, "🧾", "History", "hist", "history")
+    action(a4, "🛡️", "Vault", "vault", "vault")
 
-    # ---- the vault panel: sits right under the icon row, only when opened.
-    # Everything below it (balance, transfer, history) simply moves down.
-    if ss.vault_open:
-        vault_panel()
-
-    # ---- 1. CHECK BALANCE (needs the passcode) ----
-    st.markdown('<div class="v-h">💳 Check balance</div>', unsafe_allow_html=True)
-    if ask_passcode("balance", "💳", "Balance is locked",
-                    "Enter the passcode to see your available balance"):
-        st.markdown(f"""<div class="v-card">
-            <div class="v-label">Available balance</div>
-            <div class="v-hero">{rupees(ss.balance)}</div>
-            <div class="v-sub">Aanya R. Kulkarni · A/c •••• 3321</div>
-        </div>""", unsafe_allow_html=True)
-        if st.button("🙈 Hide balance", key="hide_balance", **stretch()):
-            ss.u_balance = False
-            st.rerun()
-
-        # small balance trend line (account balance only, no spending charts)
-        bal = [52000, 49500, 51200, 50400, ss.balance]
-        spark = go.Figure(go.Scatter(y=bal, mode="lines", line=dict(color=BLUE, width=3),
-                                     fill="tozeroy", fillcolor="rgba(26,115,232,.14)"))
-        spark.update_layout(height=110, margin=dict(l=0, r=0, t=0, b=0), showlegend=False,
-                            paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                            xaxis=dict(visible=False), yaxis=dict(visible=False))
-        st.plotly_chart(spark, config={"displayModeBar": False}, **stretch())
-
-    # ---- 2. BANK TRANSFER (needs the passcode) ----
-    st.markdown('<div class="v-h">📤 Bank transfer</div>', unsafe_allow_html=True)
-    if ask_passcode("transfer", "📤", "Transfers are locked",
-                    "Enter the passcode to send money"):
-        # reset the fields before the widgets exist (Streamlit can't change a
-        # widget key after the widget has been drawn)
-        if ss.pop("clear_form", False):
-            for k in ("t_name", "t_acc", "t_ifsc", "t_amount"):
-                ss.pop(k, None)
-
-        n1, n2 = st.columns(2)
-        rec_name = n1.text_input("Recipient name", placeholder="e.g. Rohan Das",
-                                 key="t_name")
-        bank = n2.text_input("Bank name", placeholder="e.g. HDFC Bank", key="t_bank")
-        a1, a2 = st.columns([1.4, 1])
-        acc_no = a1.text_input("Account number", placeholder="9–18 digits",
-                               max_chars=18, key="t_acc")
-        ifsc = a2.text_input("IFSC code", placeholder="HDFC0001234", max_chars=11,
-                             key="t_ifsc")
-        amount = st.number_input("Amount (₹)", 1.0, 200000.0, step=1.0, key="t_amount")
-
-        # round-up selector (default ₹10)
-        ss.setdefault("step_pick", ss.roundup_step)
-        ss.roundup_step = st.radio("Round up to nearest", [5, 10], horizontal=True,
-                                   format_func=lambda v: f"₹{v}", key="step_pick")
-        step = ss.roundup_step
-
-        send = st.button("Send money", type="primary", key="send_go", **stretch())
-
-        # ---- live breakdown, before pressing Send ----
-        spare = spare_change(amount, step)
-        total = amount + spare
-        if spare > 0:
-            split = (f'Sent {rupees(amount)} • <span style="color:{VGREEN};'
-                     f'font-weight:800">Spare {rupees(spare)}</span>'
-                     f' • Total debited {rupees(total)}')
-        else:
-            split = f'Sent {rupees(amount)} • No round-up • Total debited {rupees(total)}'
-        st.markdown(f'<div class="v-soft" style="text-align:center;font-size:.84rem;'
-                    f'color:{INK};margin-bottom:10px">{split}</div>',
+    # ---- ONLY the active panel renders, right here under the icons
+    if ACTIVE is None:
+        st.markdown(f'<div class="v-hint">👆 Tap an icon to get started</div>',
                     unsafe_allow_html=True)
+    elif ACTIVE == "balance":
+        panel_balance()
+    elif ACTIVE == "transfer":
+        panel_transfer()
+    elif ACTIVE == "history":
+        panel_history()
+    elif ACTIVE == "vault":
+        panel_vault()
 
-        if send:
-            errors = []
-            if not rec_name.strip():
-                errors.append("recipient name")
-            if not re.fullmatch(r"\d{9,18}", acc_no.replace(" ", "")):
-                errors.append("a valid account number (9–18 digits)")
-            if not re.fullmatch(r"[A-Za-z]{4}0[A-Za-z0-9]{6}", ifsc.strip()):
-                errors.append("a valid IFSC code (e.g. HDFC0001234)")
-
-            if total > ss.balance:                      # check the TOTAL, not just amount
-                st.error(f"❌ Not enough balance. Sending {rupees(amount)} plus a "
-                         f"{rupees(spare)} round-up needs {rupees(total)}, but you have "
-                         f"{rupees(ss.balance)}.")
-            elif errors:
-                st.error("❌ Please check: " + ", ".join(errors) + ".")
-            else:
-                ss.balance -= total                     # debit amount + spare
-                add_row(rec_name.strip(), amount, direction="out", spare=spare)
-                if spare > 0:
-                    ss.vault += spare                   # spare change joins the vault
-                    add_row("Vault deposit 🛡️", spare, direction="in",
-                            note=f"Round-off from {rec_name.strip()}", kind="vault")
-                    ss.flash = f"{rupees(amount)} sent. {rupees(spare)} saved in your vault 🛡️"
-                else:
-                    ss.flash = f"{rupees(amount)} sent to {rec_name.strip()}"
-                ss.party = True
-                ss.clear_form = True
-                st.rerun()
-        st.caption("Demo transfer only — no money actually moves.")
-
-    # ---- 3. TRANSACTION HISTORY (no passcode) ----
-    show_history()
+    # ---- recent transactions preview: always visible, no passcode needed
+    st.markdown('<div class="v-h">🕘 Recent transactions</div>', unsafe_allow_html=True)
+    preview = "".join(txn_row(pd.Series(r)) for r in all_history()[:5])
+    st.markdown(f'<div class="v-card" style="padding:6px 18px">{preview}</div>',
+                unsafe_allow_html=True)
+    if st.button("📅 See all in the history panel", key="to_history",
+                 **stretch()):
+        ss.active_panel = "history"
+        st.rerun()
 
 
 # ================================================================ 9. PERSONAL DETAILS (passcode)
